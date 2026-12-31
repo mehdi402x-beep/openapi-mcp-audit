@@ -2,13 +2,48 @@
 
 Stateless, pay-per-request HTTP API that audits two OpenAPI (`3.0` / `3.1` / `3.2`) specifications for breaking changes, validates optional MCP tool schemas, and returns a concise AI-generated migration patch in a single JSON response.
 
-- **Live Endpoint:** `POST https://openapi-mcp-audit-429662279306.europe-west1.run.app/v1/openapi-mcp-audit`
+- **REST Endpoint:** `POST https://openapi-mcp-audit-429662279306.europe-west1.run.app/v1/openapi-mcp-audit`
+- **MCP Endpoint (Streamable HTTP):** `POST https://openapi-mcp-audit-429662279306.europe-west1.run.app/mcp`
 - **Price:** **`$0.015` USDC** per call (`15000` atomic units)
 - **Payment Protocol:** x402 v2 (`exact` scheme, `@x402/extensions/bazaar` enabled)
 - **Network / Asset:** Base Mainnet (`eip155:8453`) · USDC (`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`)
 - **Facilitator:** PayAI (`https://facilitator.payai.network`)
 - **Seller Wallet:** `0x46A5b4Bb2BC476CB5eE886a4AB8DbCD18a45a71F`
 - **Contact:** `mehdi402x@gmail.com`
+
+---
+
+## Remote MCP Server (`POST /mcp`)
+
+Stateless Streamable HTTP MCP endpoint (`initialize` and `tools/list` are free):
+
+| Tool | Price | Description |
+| --- | --- | --- |
+| `lint_mcp_tools` | **Free (`$0`)** | Deterministic MCP tool-schema linter (missing descriptions, invalid fields/types, broken `required` refs, external `$ref`s). No LLM. |
+| `audit_openapi_and_mcp` | **`$0.015` USDC** (x402 v2) | Full OpenAPI 3.0/3.1/3.2 breaking-change diff (`oasdiff`) + MCP linter + filtered `gemini-3.5-flash-lite` migration patch. |
+
+### MCP Client Config (Cursor / Claude / Windsurf)
+
+```json
+{
+  "mcpServers": {
+    "openapi-mcp-audit": {
+      "url": "https://openapi-mcp-audit-429662279306.europe-west1.run.app/mcp"
+    }
+  }
+}
+```
+
+### Quick `tools/list` Check (Free)
+
+```bash
+curl -s -X POST "https://openapi-mcp-audit-429662279306.europe-west1.run.app/mcp" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+*(Standard IDEs can run `lint_mcp_tools` immediately for free; `audit_openapi_and_mcp` uses x402 v2 `_meta["x402/payment"]` via `@x402/mcp`-compatible clients.)*
 
 ---
 

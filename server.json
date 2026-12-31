@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mehdi402x-beep/openapi-mcp-audit",
+  "title": "OpenAPI & MCP Breaking-Change Audit",
+  "description": "Free MCP tool linter plus x402-paid OpenAPI 3.x breaking-change diff and AI migration patches.",
+  "version": "1.0.0",
+  "repository": {
+    "url": "https://github.com/mehdi402x-beep/openapi-mcp-audit",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://openapi-mcp-audit-429662279306.europe-west1.run.app/mcp"
+    }
+  ]
+}
