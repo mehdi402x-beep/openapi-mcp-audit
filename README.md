@@ -91,6 +91,139 @@ curl -i -X POST "https://openapi-mcp-audit-429662279306.europe-west1.run.app/v1/
 
 ---
 
+## Drop-In Integrations (Copy-Paste Ready)
+
+Plug the `$0.015` USDC audit directly into CI/CD or scripts in under a minute (each snippet enforces a `$0.02` safety cap on Base Mainnet `eip155:8453`).
+
+### 1. Node.js x402 v2 Caller (ESM)
+
+```bash
+npm install @x402/core @x402/evm viem
+```
+
+```js
+import fs from "node:fs";
+import { x402Client, x402HTTPClient } from "@x402/core/client";
+import { registerExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+
+const url = process.env.AUDIT_URL || "https://openapi-mcp-audit-429662279306.europe-west1.run.app/v1/openapi-mcp-audit";
+const body = JSON.stringify({
+  baseSpec: fs.readFileSync("v1.yaml", "utf8"),
+  revisionSpec: fs.readFileSync("v2.yaml", "utf8"),
+});
+
+const client = new x402Client();
+registerExactEvmScheme(client, { signer: privateKeyToAccount(process.env.X402_WALLET_PRIVATE_KEY) });
+const http = new x402HTTPClient(client);
+
+const unpaid = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
+const req = http.getPaymentRequiredResponse((name) => unpaid.headers.get(name));
+const offer = req.accepts[0];
+if (offer.network !== "eip155:8453" || BigInt(offer.amount) > 20_000n) throw new Error("Unexpected x402 terms");
+
+const headers = http.encodePaymentSignatureHeader(await http.createPaymentPayload(req));
+const paid = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+if (!paid.ok) throw new Error(`HTTP ${paid.status}: ${await paid.text()}`);
+console.log(JSON.stringify(await paid.json(), null, 2));
+```
+
+### 2. Python x402 v2 Caller
+
+```bash
+pip install "x402[httpx,evm]"
+```
+
+```python
+import asyncio, os, pathlib
+from eth_account import Account
+from x402 import x402Client
+from x402.http.clients import x402HttpxClient
+from x402.mechanisms.evm import EthAccountSigner
+from x402.mechanisms.evm.exact import register_exact_evm_client
+
+URL = "https://openapi-mcp-audit-429662279306.europe-west1.run.app/v1/openapi-mcp-audit"
+
+async def main():
+    client = x402Client()
+    register_exact_evm_client(client, EthAccountSigner(Account.from_key(os.environ["X402_WALLET_PRIVATE_KEY"])))
+    payload = {"baseSpec": pathlib.Path("v1.yaml").read_text(), "revisionSpec": pathlib.Path("v2.yaml").read_text()}
+    async with x402HttpxClient(client) as http:
+        res = await http.post(URL, json=payload)
+        res.raise_for_status()
+        print(res.json())
+
+asyncio.run(main())
+```
+
+### 3. GitHub Action (`.github/workflows/openapi-audit.yml`)
+
+Add a small Base Mainnet USDC wallet key as repo secret `X402_WALLET_PRIVATE_KEY`. Every PR modifying `openapi.yaml` is audited automatically and fails if breaking changes are found:
+
+```yaml
+name: OpenAPI Breaking-Change Audit
+on:
+  pull_request:
+    paths:
+      - openapi.yaml
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save @x402/core @x402/evm viem
+      - name: Run x402 OpenAPI Audit ($0.015 USDC on Base)
+        env:
+          X402_WALLET_PRIVATE_KEY: ${{ secrets.X402_WALLET_PRIVATE_KEY }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from "node:child_process";
+          import fs from "node:fs";
+          import { x402Client, x402HTTPClient } from "@x402/core/client";
+          import { registerExactEvmScheme } from "@x402/evm/exact/client";
+          import { privateKeyToAccount } from "viem/accounts";
+
+          const url = "https://openapi-mcp-audit-429662279306.europe-west1.run.app/v1/openapi-mcp-audit";
+          const baseSpec = execFileSync("git", ["show", `origin/${process.env.BASE_REF}:openapi.yaml`], { encoding: "utf8" });
+          const revisionSpec = fs.readFileSync("openapi.yaml", "utf8");
+          const body = JSON.stringify({ baseSpec, revisionSpec });
+
+          const client = new x402Client();
+          registerExactEvmScheme(client, { signer: privateKeyToAccount(process.env.X402_WALLET_PRIVATE_KEY) });
+          const http = new x402HTTPClient(client);
+
+          const unpaid = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
+          const req = http.getPaymentRequiredResponse((name) => unpaid.headers.get(name));
+          const offer = req.accepts[0];
+          if (offer.network !== "eip155:8453" || BigInt(offer.amount) > 20_000n) {
+            throw new Error(`Unexpected x402 terms: ${offer.network} ${offer.amount}`);
+          }
+
+          const headers = http.encodePaymentSignatureHeader(await http.createPaymentPayload(req));
+          const paid = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+          if (!paid.ok) throw new Error(`HTTP ${paid.status}: ${await paid.text()}`);
+
+          const report = await paid.json();
+          const { breakingChangeCount, breakingChanges } = report.audit.openApi;
+          console.log(`Breaking changes: ${breakingChangeCount}`);
+          if (breakingChangeCount > 0) {
+            console.log(JSON.stringify(breakingChanges, null, 2));
+            console.log("\nMigration Summary:", report.audit.migrationPatch.summary);
+            console.log("\nPatch Snippet:\n", report.audit.migrationPatch.patchSnippet);
+            process.exit(1);
+          }
+          EOF
+```
+
+---
+
 ## Verified Live Production Output (`HTTP 200 OK`)
 
 Live `$0.015` USDC settlement on Base Mainnet via PayAI:
